@@ -6,7 +6,8 @@ from PIL import Image, ImageDraw, ImageFont
 FB_TOKEN = os.environ.get("FB_PAGE_TOKEN")
 FB_PAGE_ID = os.environ.get("FB_PAGE_ID")
 
-TRUSTED = ["citizen", "nation", "ntv", "ktn", "capital", "standard", "tuko", "kbc", "the star", "pulselive", "k24"]
+# FIXED: Business Daily + all Kenyan outlets now trusted
+TRUSTED = ["citizen", "nation", "ntv", "ktn", "capital", "standard", "tuko", "kbc", "the star", "pulselive", "k24", "business daily", "business", "daily nation", "east african", "the eastafrican", "kahawa", "mpasho", "kenyans", "citizen digital"]
 
 # --- 1. GET NEWS + PHOTO ---
 def get_news():
@@ -41,7 +42,6 @@ def get_news():
                     if enc is not None and enc.get("url") and "image" in (enc.get("type") or ""):
                         img_url = enc.get("url")
                 if not img_url:
-                    # img inside description html
                     found = re.findall(r'img[^>]+src="([^"]+)"', desc)
                     if found:
                         img_url = found[0]
@@ -86,19 +86,17 @@ WHITE = (255, 255, 255)
 DARK = (12, 12, 12)
 
 def draw_header(draw):
-    # EXACT template: Red bar top
     draw.rectangle([0, 0, W, 190], fill=RED)
     draw.text((40, 15), "KDAILY", fill=WHITE, font=font_head)
     draw.text((40, 95), "NEWS", fill=WHITE, font=font_head)
-    # Yellow BREAKING pill
     draw.rounded_rectangle([600, 50, 1040, 140], radius=45, fill=YELLOW)
     draw.text((660, 62), "BREAKING", fill=BLACK, font=font_break)
 
 def draw_footer(draw):
-    draw.rectangle([0, 990, W, H], fill=BLACK)
-    # thin red line above footer
-    draw.rectangle([0, 986, W, 990], fill=RED)
-    draw.text((40, 1010), f"{datetime.now().strftime('%d %b %Y').upper()}  |  Follow @KDailyNews", fill=(255, 45, 45), font=font_footer)
+    # FIXED: moved up so Facebook doesn't crop it
+    draw.rectangle([0, 960, W, H], fill=BLACK)
+    draw.rectangle([0, 956, W, 960], fill=RED)
+    draw.text((40, 985), f"{datetime.now().strftime('%d %b %Y').upper()}  |  Follow @KDailyNews", fill=(255, 45, 45), font=font_footer)
 
 def draw_headline(draw, y_start, width=26, font=font_title):
     wrapped = textwrap.wrap(claim.upper(), width=width)
@@ -115,7 +113,6 @@ if data.get("img"):
     try:
         rr = requests.get(data["img"], timeout=15, headers={"User-Agent": "Mozilla/5.0"})
         bg = Image.open(io.BytesIO(rr.content)).convert("RGB")
-        # Must be real photo, not 1x1 tracker
         if bg.size[0] > 200 and bg.size[1] > 200:
             has_photo = True
             print(f"Photo OK: {bg.size}")
@@ -126,13 +123,12 @@ if data.get("img"):
         has_photo = False
 
 if mode == "NEWS" and has_photo:
-    # ===== PHOTO VERSION - EXACTLY LIKE YOUR IMAGE =====
+    # ===== PHOTO VERSION =====
     w0, h0 = bg.size
     scale = max(W/w0, H/h0)
     bg = bg.resize((int(w0*scale), int(h0*scale)))
     left = (bg.size[0]-W)//2; top = (bg.size[1]-H)//2
     bg = bg.crop((left, top, left+W, top+H))
-    # Black gradient at bottom for headline
     overlay = Image.new("RGBA", (W, H), (0,0,0,0))
     od = ImageDraw.Draw(overlay)
     for y in range(450, H):
@@ -141,7 +137,6 @@ if mode == "NEWS" and has_photo:
     bg = Image.alpha_composite(bg.convert("RGBA"), overlay).convert("RGB")
     draw = ImageDraw.Draw(bg)
     draw_header(draw)
-    # Headline over photo
     y_after = draw_headline(draw, 680)
     draw.text((40, y_after+8), f"Trending in Kenya | Source: {source}", fill=WHITE, font=font_small)
     draw_footer(draw)
@@ -149,17 +144,13 @@ if mode == "NEWS" and has_photo:
 
 elif mode == "NEWS" and not has_photo:
     # ===== TEXT VERSION - SAME TEMPLATE, NO PHOTO =====
-    # Same red header, same black footer, dark background instead of photo
     img = Image.new("RGB", (W, H), DARK)
     draw = ImageDraw.Draw(img)
-    # Subtle diagonal texture so it doesn't look flat
     for i in range(0, W, 60):
         draw.line([(i, 190), (i+300, H)], fill=(20,20,20), width=1)
     draw_header(draw)
-    # Big headline in middle - same style
     draw.text((40, 260), "TRENDING IN KENYA", fill=YELLOW, font=font_footer)
     y_after = draw_headline(draw, 330, width=24, font=font_title_big)
-    # Red divider line
     draw.rectangle([40, y_after+20, 300, 28], fill=RED)
     draw.text((40, y_after+60), f"Trending in Kenya | Source: {source}", fill=WHITE, font=font_small)
     draw.text((40, y_after+110), "Follow KDaily for updates as this story develops.", fill=(180,180,180), font=font_small)
@@ -167,10 +158,9 @@ elif mode == "NEWS" and not has_photo:
     img.save("factcheck.png")
 
 else:
-    # ===== FACT CHECK - SAME HEADER, BUT FACT CHECK =====
+    # ===== FACT CHECK =====
     img = Image.new("RGB", (W, H), DARK)
     draw = ImageDraw.Draw(img)
-    # Use same red header but text FACT CHECK
     draw.rectangle([0, 0, W, 190], fill=RED)
     draw.text((40, 15), "KDAILY", fill=WHITE, font=font_head)
     draw.text((40, 95), "FACT CHECK", fill=WHITE, font=font_head)
@@ -185,12 +175,15 @@ else:
     draw.rectangle([40, 560, W-40, 760], fill=(34, 197, 94))
     draw.text((60, 590), "VERDICT: TRUE", fill=WHITE, font=font_head)
     draw.text((60, 680), "REPORTED BY MULTIPLE SOURCES", fill=WHITE, font=font_small)
-    draw_footer(draw)
+    # FIXED footer for fact check too
+    draw.rectangle([0, 960, W, H], fill=BLACK)
+    draw.rectangle([0, 956, W, 960], fill=RED)
+    draw.text((40, 985), f"Source: {source} | #KDailyFactCheck", fill=(150,150,150), font=font_small)
     img.save("factcheck.png")
 
 print("Saved factcheck.png")
 
-# --- 4. CAPTION - SAME FORMAT ALWAYS ---
+# --- 4. CAPTION ---
 if mode == "NEWS":
     caption = f"""📰 KDAILY NEWS | BREAKING
 
