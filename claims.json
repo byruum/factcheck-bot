@@ -1,0 +1,20 @@
+[
+  {
+    "claim": "eCitizen leaked data of 32M Kenyans",
+    "verdict": "FALSE",
+    "evidence": "1. No official breach statement from eCitizen or ODPC.\n2. Viral screenshots were unverified and reused from old leaks.\n3. No evidence of mass data dump.",
+    "source": "https://www.odpc.go.ke"
+  },
+  {
+    "claim": "Kenya will use AI to mark KCSE exams in 2026",
+    "verdict": "MISLEADING",
+    "evidence": "1. KNEC is piloting digital marking tools.\n2. No full AI marking rollout announced for all KCSE.\n3. Headline exaggerated a pilot project.",
+    "source": "https://www.knec.ac.ke"
+  },
+  {
+    "claim": "Nairobi Expressway tolls increased in 2025",
+    "verdict": "TRUE",
+    "evidence": "1. New gazetted toll rates published.\n2. Moja Expressway confirmed revised pricing.\n3. Rates visible at toll stations.",
+    "source": "https://www.mojaexpressway.co.ke"
+  }
+]
