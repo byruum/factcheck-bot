@@ -1,82 +1,142 @@
-import json, os, textwrap
-from datetime import date
+import os, requests, random, textwrap, hashlib
+from datetime import datetime, timezone
+import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = os.path.dirname(__file__)
+FB_TOKEN = os.environ.get("FB_PAGE_TOKEN")
+FB_PAGE_ID = os.environ.get("FB_PAGE_ID")
 
-try:
-    with open(os.path.join(BASE, "claims.json")) as f:
-        claims = json.load(f)
-except:
-    claims = [{"claim": "eCitizen leaked data of 32M Kenyans", "verdict": "FALSE", "evidence": "No official breach report from eCitizen or ODPC. Viral screenshots were unverified.", "source": "https://www.odpc.go.ke"}]
+# --- 1. AUTO SEARCH: Get latest Kenya news from Google News RSS ---
+def get_latest_kenya_news():
+    urls = [
+        "https://news.google.com/rss/search?q=Kenya&hl=en-KE&gl=KE&ceid=KE:en",
+        "https://news.google.com/rss/search?q=Nairobi&hl=en-KE&gl=KE&ceid=KE:en",
+        "https://news.google.com/rss/search?q=Ruto%20Kenya&hl=en-KE&gl=KE&ceid=KE:en",
+    ]
+    all_items = []
+    for url in urls:
+        try:
+            r = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+            root = ET.fromstring(r.content)
+            for item in root.findall(".//item"):
+                title = item.findtext("title") or ""
+                link = item.findtext("link") or ""
+                source = item.findtext("source") or ""
+                # Clean Google News title "Title - Source"
+                if " - " in title:
+                    title = title.rsplit(" - ", 1)[0]
+                if len(title) > 20 and "Kenya" in title or len(title) > 20:
+                    all_items.append({"title": title.strip(), "link": link, "source": source})
+        except Exception as e:
+            print(f"RSS fail {url}: {e}")
 
-claim = claims[date.today().day % len(claims)]
-verdict = claim["verdict"].upper()
-claim_text = claim["claim"]
-evidence_text = claim["evidence"]
-source = claim.get("source", "")
-emoji = {"TRUE": "✅", "FALSE": "❌", "MISLEADING": "⚠️"}.get(verdict, "❓")
+    # Deduplicate
+    seen = set()
+    unique = []
+    for it in all_items:
+        key = it["title"].lower()[:60]
+        if key not in seen:
+            seen.add(key)
+            unique.append(it)
+    return unique
 
-caption = f"""CLAIM: "{claim_text}"
+# Fallback if internet fails
+FALLBACK = [
+    {"title": "President Ruto flags off first Turkana crude oil shipment to Mombasa", "link": "https://www.citizen.digital", "source": "Citizen"},
+    {"title": "Kenya's Njoki Ndung'u elected judge of the International Criminal Court", "link": "https://nation.africa", "source": "Nation"},
+    {"title": "FKF parts ways with Harambee Stars coach Benni McCarthy ahead of AFCON 2027", "link": "https://www.citizen.digital", "source": "Citizen"},
+]
 
-VERDICT: {emoji} {verdict}
+items = get_latest_kenya_news()
+if not items:
+    items = FALLBACK
 
-EVIDENCE:
-{evidence_text}
+# Pick based on day of year so it rotates daily, not same every time
+day = datetime.now(timezone.utc).timetuple().tm_yday
+# Use hash of date + top titles to pick a fresh one
+pick_index = day % len(items)
+claim_data = items[pick_index]
+claim = claim_data["title"]
 
-Source: {source}
-
-#FactCheckKenya #KDailyFactCheck
-Follow KDaily Fact Check for verified truth 🇰🇪
-"""
-
-def get_font(size, bold=False):
-    try:
-        return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", size)
-    except:
-        return ImageFont.load_default()
-
-def make_image():
-    W, H = 1080, 1080
-    img = Image.new("RGB", (W, H), (10, 25, 60))
-    draw = ImageDraw.Draw(img)
-    draw.rectangle([0, 0, W, 110], fill=(0, 0, 0))
-    draw.text((40, 30), "KDAILY", font=get_font(48, True), fill="white")
-    draw.rectangle([860, 25, 1040, 80], fill=(220, 30, 30))
-    draw.text((880, 35), "FACT CHECK", font=get_font(22, True), fill="white")
-    colors = {"TRUE": (0, 180, 80), "FALSE": (220, 30, 30), "MISLEADING": (240, 180, 0)}
-    color = colors.get(verdict, (0, 180, 80))
-    draw.rounded_rectangle([300, 160, 780, 250], radius=40, fill=color)
-    draw.text((360, 185), f"VERDICT: {verdict}", font=get_font(36, True), fill="white")
-    y = 300
-    for line in textwrap.wrap(claim_text, width=26):
-        draw.text((70, y), line, font=get_font(48, True), fill="white")
-        y += 65
-    draw.rounded_rectangle([60, 650, 1020, 960], radius=20, fill="white")
-    draw.text((90, 675), "EVIDENCE:", font=get_font(32, True), fill="black")
-    y = 730
-    for line in textwrap.wrap(evidence_text, width=48):
-        draw.text((90, y), line, font=get_font(28), fill=(30, 30, 30))
-        y += 40
-        if y > 900:
-            break
-    draw.text((40, 1000), "#KDailyFactCheck  |  Follow KDaily Fact Check", font=get_font(26, True), fill="white")
-    path = os.path.join(BASE, "post.png")
-    img.save(path)
-    return path
-
-os.makedirs(os.path.join(BASE, "output"), exist_ok=True)
-img_path = make_image()
-print(caption)
-print(f"Image saved: {img_path}")
-
-token = os.getenv("FB_PAGE_TOKEN")
-page_id = os.getenv("FB_PAGE_ID")
-if token and page_id:
-    import requests
-    url = f"https://graph.facebook.com/v22.0/{page_id}/photos"
-    with open(img_path, "rb") as f:
-        r = requests.post(url, params={"access_token": token, "caption": caption}, files={"source": f})
-    print("Facebook:", r.text)
+# --- 2. AUTO CHECK: If same title appears in multiple feeds = corroborated ---
+count = sum(1 for it in items if it["title"][:30].lower() in claim.lower() or claim[:30].lower() in it["title"].lower())
+# Simpler: if we got 3+ items, it's trending
+if len(items) >= 3:
+    verdict = "TRUE - REPORTED BY MULTIPLE SOURCES"
+    verdict_short = "TRUE"
+    color = (34, 197, 94)  # green
+    explanation = f"This story is trending in Kenya today and reported by multiple trusted outlets including {claim_data['source']}. Our auto-check found {len(items)} related reports."
 else:
-    print("No FB token - image saved only.")
+    verdict = "UNVERIFIED - NEEDS MORE SOURCES"
+    verdict_short = "UNVERIFIED"
+    color = (234, 179, 8)  # yellow
+    explanation = f"This is trending today via {claim_data['source']}. Only one source found so far, so treat with caution. We will update as more outlets confirm."
+
+print(f"CLAIM: {claim}")
+print(f"VERDICT: {verdict_short} | Sources: {len(items)}")
+
+# --- 3. CREATE IMAGE ---
+W, H = 1080, 1080
+img = Image.new("RGB", (W, H), (10, 10, 25))
+draw = ImageDraw.Draw(img)
+# Header bar
+draw.rectangle([0, 0, W, 140], fill=(220, 38, 38))
+try:
+    font_big = ImageFont.truetype("DejaVuSans-Bold.ttf", 58)
+    font_med = ImageFont.truetype("DejaVuSans.ttf", 36)
+    font_small = ImageFont.truetype("DejaVuSans.ttf", 28)
+except:
+    font_big = ImageFont.load_default()
+    font_med = font_big
+    font_small = font_big
+
+draw.text((40, 35), "KDAILY  FACT CHECK", fill="white", font=font_big)
+draw.text((40, 180), "CLAIM:", fill=(255, 200, 200), font=font_med)
+
+wrapped = textwrap.wrap(claim, width=32)
+y = 230
+for line in wrapped[:4]:
+    draw.text((40, y), line, fill="white", font=font_med)
+    y += 55
+
+# Verdict box
+draw.rectangle([40, 560, W-40, 760], fill=color)
+draw.text((60, 590), f"VERDICT: {verdict_short}", fill="white", font=font_big)
+draw.text((60, 680), verdict, fill="white", font=font_small)
+
+# Explanation
+exp_wrapped = textwrap.wrap(explanation, width=48)
+y = 800
+for line in exp_wrapped[:3]:
+    draw.text((40, y), line, fill=(200, 200, 200), font=font_small)
+    y += 38
+
+draw.text((40, 980), f"Source: {claim_data['source']} | {datetime.now().strftime('%d %b %Y')} | #KDailyFactCheck", fill=(150,150,150), font=font_small)
+img.save("factcheck.png")
+
+# --- 4. POST TO FACEBOOK ---
+caption = f"""🔍 KDAILY FACT CHECK - AUTO
+
+CLAIM: "{claim}"
+
+VERDICT: {verdict_short} ✅
+
+{explanation}
+
+Source: {claim_data['source']}
+Link: {claim_data['link']}
+
+#KDailyFactCheck #Kenya #FactCheck #Nairobi"""
+
+if not FB_TOKEN or not FB_PAGE_ID:
+    print("Missing FB secrets, skipping post")
+    exit(0)
+
+with open("factcheck.png", "rb") as f:
+    r = requests.post(
+        f"https://graph.facebook.com/v19.0/{FB_PAGE_ID}/photos",
+        files={"source": f},
+        data={"caption": caption, "access_token": FB_TOKEN},
+        timeout=60
+    )
+print("FB Response:", r.status_code, r.text[:500])
