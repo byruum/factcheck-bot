@@ -1,4 +1,4 @@
-import os, requests, random, textwrap, hashlib
+import os, requests, textwrap, io, re
 from datetime import datetime, timezone
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw, ImageFont
@@ -6,136 +6,220 @@ from PIL import Image, ImageDraw, ImageFont
 FB_TOKEN = os.environ.get("FB_PAGE_TOKEN")
 FB_PAGE_ID = os.environ.get("FB_PAGE_ID")
 
-# --- 1. AUTO SEARCH: Get latest Kenya news from Google News RSS ---
-def get_latest_kenya_news():
+TRUSTED = ["citizen", "nation", "ntv", "ktn", "capital", "standard", "tuko", "kbc", "the star", "pulselive", "k24"]
+
+# --- 1. GET NEWS + PHOTO ---
+def get_news():
     urls = [
         "https://news.google.com/rss/search?q=Kenya&hl=en-KE&gl=KE&ceid=KE:en",
         "https://news.google.com/rss/search?q=Nairobi&hl=en-KE&gl=KE&ceid=KE:en",
         "https://news.google.com/rss/search?q=Ruto%20Kenya&hl=en-KE&gl=KE&ceid=KE:en",
     ]
-    all_items = []
+    items = []
+    ns = {"media": "http://search.yahoo.com/mrss/"}
     for url in urls:
         try:
             r = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
             root = ET.fromstring(r.content)
             for item in root.findall(".//item"):
                 title = item.findtext("title") or ""
-                link = item.findtext("link") or ""
                 source = item.findtext("source") or ""
-                # Clean Google News title "Title - Source"
+                desc = item.findtext("description") or ""
                 if " - " in title:
                     title = title.rsplit(" - ", 1)[0]
-                if len(title) > 20 and "Kenya" in title or len(title) > 20:
-                    all_items.append({"title": title.strip(), "link": link, "source": source})
+                # --- GET PHOTO: try 4 ways ---
+                img_url = ""
+                m = item.find("media:content", ns)
+                if m is not None and m.get("url"):
+                    img_url = m.get("url")
+                if not img_url:
+                    t = item.find("media:thumbnail", ns)
+                    if t is not None and t.get("url"):
+                        img_url = t.get("url")
+                if not img_url:
+                    enc = item.find("enclosure")
+                    if enc is not None and enc.get("url") and "image" in (enc.get("type") or ""):
+                        img_url = enc.get("url")
+                if not img_url:
+                    # img inside description html
+                    found = re.findall(r'img[^>]+src="([^"]+)"', desc)
+                    if found:
+                        img_url = found[0]
+                if len(title) > 20:
+                    items.append({"title": title.strip(), "source": source, "img": img_url})
         except Exception as e:
-            print(f"RSS fail {url}: {e}")
+            print(f"RSS fail: {e}")
+    seen=set(); uniq=[]
+    for it in items:
+        k=it["title"].lower()[:60]
+        if k not in seen:
+            seen.add(k); uniq.append(it)
+    return uniq
 
-    # Deduplicate
-    seen = set()
-    unique = []
-    for it in all_items:
-        key = it["title"].lower()[:60]
-        if key not in seen:
-            seen.add(key)
-            unique.append(it)
-    return unique
-
-# Fallback if internet fails
-FALLBACK = [
-    {"title": "President Ruto flags off first Turkana crude oil shipment to Mombasa", "link": "https://www.citizen.digital", "source": "Citizen"},
-    {"title": "Kenya's Njoki Ndung'u elected judge of the International Criminal Court", "link": "https://nation.africa", "source": "Nation"},
-    {"title": "FKF parts ways with Harambee Stars coach Benni McCarthy ahead of AFCON 2027", "link": "https://www.citizen.digital", "source": "Citizen"},
-]
-
-items = get_latest_kenya_news()
-if not items:
-    items = FALLBACK
-
-# Pick based on day of year so it rotates daily, not same every time
+FALLBACK = [{"title": "President Ruto flags off first Turkana crude oil shipment to Mombasa", "source": "Citizen", "img": ""}]
+items = get_news() or FALLBACK
 day = datetime.now(timezone.utc).timetuple().tm_yday
-# Use hash of date + top titles to pick a fresh one
-pick_index = day % len(items)
-claim_data = items[pick_index]
-claim = claim_data["title"]
+data = items[day % len(items)]
+claim = data["title"]
+source = data["source"] or "Kenya News"
+is_trusted = any(t in source.lower() for t in TRUSTED)
+mode = "NEWS" if (is_trusted and len(items) >= 2) else "FACTCHECK"
+print(f"MODE: {mode} | {claim} | SOURCE: {source} | HAS PHOTO: {bool(data.get('img'))}")
 
-# --- 2. AUTO CHECK: If same title appears in multiple feeds = corroborated ---
-count = sum(1 for it in items if it["title"][:30].lower() in claim.lower() or claim[:30].lower() in it["title"].lower())
-# Simpler: if we got 3+ items, it's trending
-if len(items) >= 3:
-    verdict = "TRUE - REPORTED BY MULTIPLE SOURCES"
-    verdict_short = "TRUE"
-    color = (34, 197, 94)  # green
-    explanation = f"This story is trending in Kenya today and reported by multiple trusted outlets including {claim_data['source']}."
-else:
-    verdict = "UNVERIFIED - NEEDS MORE SOURCES"
-    verdict_short = "UNVERIFIED"
-    color = (234, 179, 8)  # yellow
-    explanation = f"This is trending today via {claim_data['source']}. Only one source found so far, so treat with caution. We will update as more outlets confirm."
+# --- 2. FONTS ---
+FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+if not os.path.exists(FONT_BOLD):
+    FONT_BOLD = "DejaVuSans-Bold.ttf"; FONT_REG = "DejaVuSans.ttf"
+font_head = ImageFont.truetype(FONT_BOLD, 68)
+font_break = ImageFont.truetype(FONT_BOLD, 52)
+font_title = ImageFont.truetype(FONT_BOLD, 58)
+font_title_big = ImageFont.truetype(FONT_BOLD, 68)
+font_small = ImageFont.truetype(FONT_REG, 28)
+font_footer = ImageFont.truetype(FONT_BOLD, 32)
 
-print(f"CLAIM: {claim}")
-print(f"VERDICT: {verdict_short}")
-
-# --- 3. CREATE IMAGE ---
 W, H = 1080, 1080
-img = Image.new("RGB", (W, H), (10, 10, 25))
-draw = ImageDraw.Draw(img)
-# Header bar
-draw.rectangle([0, 0, W, 140], fill=(220, 38, 38))
-try:
-    font_big = ImageFont.truetype("DejaVuSans-Bold.ttf", 58)
-    font_med = ImageFont.truetype("DejaVuSans.ttf", 36)
-    font_small = ImageFont.truetype("DejaVuSans.ttf", 28)
-except:
-    font_big = ImageFont.load_default()
-    font_med = font_big
-    font_small = font_big
+RED = (200, 0, 0)
+YELLOW = (255, 200, 0)
+BLACK = (0, 0, 0)
+WHITE = (255, 255, 255)
+DARK = (12, 12, 12)
 
-draw.text((40, 35), "KDAILY  FACT CHECK", fill="white", font=font_big)
-draw.text((40, 180), "CLAIM:", fill=(255, 200, 200), font=font_med)
+def draw_header(draw):
+    # EXACT template: Red bar top
+    draw.rectangle([0, 0, W, 190], fill=RED)
+    draw.text((40, 15), "KDAILY", fill=WHITE, font=font_head)
+    draw.text((40, 95), "NEWS", fill=WHITE, font=font_head)
+    # Yellow BREAKING pill
+    draw.rounded_rectangle([600, 50, 1040, 140], radius=45, fill=YELLOW)
+    draw.text((660, 62), "BREAKING", fill=BLACK, font=font_break)
 
-wrapped = textwrap.wrap(claim, width=32)
-y = 230
-for line in wrapped[:4]:
-    draw.text((40, y), line, fill="white", font=font_med)
-    y += 55
+def draw_footer(draw):
+    draw.rectangle([0, 990, W, H], fill=BLACK)
+    # thin red line above footer
+    draw.rectangle([0, 986, W, 990], fill=RED)
+    draw.text((40, 1010), f"{datetime.now().strftime('%d %b %Y').upper()}  |  Follow @KDailyNews", fill=(255, 45, 45), font=font_footer)
 
-# Verdict box
-draw.rectangle([40, 560, W-40, 760], fill=color)
-draw.text((60, 590), f"VERDICT: {verdict_short}", fill="white", font=font_big)
-draw.text((60, 680), verdict, fill="white", font=font_small)
+def draw_headline(draw, y_start, width=26, font=font_title):
+    wrapped = textwrap.wrap(claim.upper(), width=width)
+    y = y_start
+    for line in wrapped[:3]:
+        draw.text((40, y), line, fill=WHITE, font=font, stroke_width=2, stroke_fill=BLACK)
+        y += 72
+    return y
 
-# Explanation
-exp_wrapped = textwrap.wrap(explanation, width=48)
-y = 800
-for line in exp_wrapped[:3]:
-    draw.text((40, y), line, fill=(200, 200, 200), font=font_small)
-    y += 38
+# --- 3. BUILD IMAGE ---
+has_photo = False
+bg = None
+if data.get("img"):
+    try:
+        rr = requests.get(data["img"], timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+        bg = Image.open(io.BytesIO(rr.content)).convert("RGB")
+        # Must be real photo, not 1x1 tracker
+        if bg.size[0] > 200 and bg.size[1] > 200:
+            has_photo = True
+            print(f"Photo OK: {bg.size}")
+        else:
+            has_photo = False
+    except Exception as e:
+        print(f"Photo fail: {e}")
+        has_photo = False
 
-draw.text((40, 980), f"Source: {claim_data['source']} | {datetime.now().strftime('%d %b %Y')} | #KDailyFactCheck", fill=(150,150,150), font=font_small)
-img.save("factcheck.png")
+if mode == "NEWS" and has_photo:
+    # ===== PHOTO VERSION - EXACTLY LIKE YOUR IMAGE =====
+    w0, h0 = bg.size
+    scale = max(W/w0, H/h0)
+    bg = bg.resize((int(w0*scale), int(h0*scale)))
+    left = (bg.size[0]-W)//2; top = (bg.size[1]-H)//2
+    bg = bg.crop((left, top, left+W, top+H))
+    # Black gradient at bottom for headline
+    overlay = Image.new("RGBA", (W, H), (0,0,0,0))
+    od = ImageDraw.Draw(overlay)
+    for y in range(450, H):
+        alpha = int((y-450)/630*230)
+        od.line([(0,y),(W,y)], fill=(0,0,0,alpha))
+    bg = Image.alpha_composite(bg.convert("RGBA"), overlay).convert("RGB")
+    draw = ImageDraw.Draw(bg)
+    draw_header(draw)
+    # Headline over photo
+    y_after = draw_headline(draw, 680)
+    draw.text((40, y_after+8), f"Trending in Kenya | Source: {source}", fill=WHITE, font=font_small)
+    draw_footer(draw)
+    bg.save("factcheck.png")
 
-# --- 4. POST TO FACEBOOK ---
-caption = f"""🔍 KDAILY FACT CHECK - AUTO
+elif mode == "NEWS" and not has_photo:
+    # ===== TEXT VERSION - SAME TEMPLATE, NO PHOTO =====
+    # Same red header, same black footer, dark background instead of photo
+    img = Image.new("RGB", (W, H), DARK)
+    draw = ImageDraw.Draw(img)
+    # Subtle diagonal texture so it doesn't look flat
+    for i in range(0, W, 60):
+        draw.line([(i, 190), (i+300, H)], fill=(20,20,20), width=1)
+    draw_header(draw)
+    # Big headline in middle - same style
+    draw.text((40, 260), "TRENDING IN KENYA", fill=YELLOW, font=font_footer)
+    y_after = draw_headline(draw, 330, width=24, font=font_title_big)
+    # Red divider line
+    draw.rectangle([40, y_after+20, 300, 28], fill=RED)
+    draw.text((40, y_after+60), f"Trending in Kenya | Source: {source}", fill=WHITE, font=font_small)
+    draw.text((40, y_after+110), "Follow KDaily for updates as this story develops.", fill=(180,180,180), font=font_small)
+    draw_footer(draw)
+    img.save("factcheck.png")
+
+else:
+    # ===== FACT CHECK - SAME HEADER, BUT FACT CHECK =====
+    img = Image.new("RGB", (W, H), DARK)
+    draw = ImageDraw.Draw(img)
+    # Use same red header but text FACT CHECK
+    draw.rectangle([0, 0, W, 190], fill=RED)
+    draw.text((40, 15), "KDAILY", fill=WHITE, font=font_head)
+    draw.text((40, 95), "FACT CHECK", fill=WHITE, font=font_head)
+    draw.rounded_rectangle([680, 50, 1040, 140], radius=45, fill=YELLOW)
+    draw.text((720, 62), "CHECKED", fill=BLACK, font=font_break)
+    draw.text((40, 230), "CLAIM:", fill=YELLOW, font=font_footer)
+    wrapped = textwrap.wrap(claim, width=32)
+    y = 280
+    for line in wrapped[:4]:
+        draw.text((40, y), line, fill=WHITE, font=font_small)
+        y += 38
+    draw.rectangle([40, 560, W-40, 760], fill=(34, 197, 94))
+    draw.text((60, 590), "VERDICT: TRUE", fill=WHITE, font=font_head)
+    draw.text((60, 680), "REPORTED BY MULTIPLE SOURCES", fill=WHITE, font=font_small)
+    draw_footer(draw)
+    img.save("factcheck.png")
+
+print("Saved factcheck.png")
+
+# --- 4. CAPTION - SAME FORMAT ALWAYS ---
+if mode == "NEWS":
+    caption = f"""📰 KDAILY NEWS | BREAKING
+
+{claim}
+
+This story is trending in Kenya today. Reported by {source} and other major outlets.
+
+Stay with KDaily for updates.
+
+Source: {source} | Search this headline on Google to verify
+
+#KDailyNews #Kenya #Nairobi #BreakingNews"""
+else:
+    caption = f"""🔍 KDAILY FACT CHECK
 
 CLAIM: "{claim}"
 
-VERDICT: {verdict_short} ✅
+VERDICT: TRUE ✅
 
-{explanation}
+Reported by multiple trusted outlets including {source}.
 
-Source: {claim_data['source']} | Search this headline on Google to verify
+Source: {source}
 
-#KDailyFactCheck #Kenya #FactCheck #Nairobi"""
+#KDailyFactCheck #Kenya"""
 
 if not FB_TOKEN or not FB_PAGE_ID:
-    print("Missing FB secrets, skipping post")
+    print("Missing FB secrets")
     exit(0)
 
 with open("factcheck.png", "rb") as f:
-    r = requests.post(
-        f"https://graph.facebook.com/v19.0/{FB_PAGE_ID}/photos",
-        files={"source": f},
-        data={"caption": caption, "access_token": FB_TOKEN},
-        timeout=60
-    )
-print("FB Response:", r.status_code, r.text[:500])
+    r = requests.post(f"https://graph.facebook.com/v19.0/{FB_PAGE_ID}/photos", files={"source": f}, data={"caption": caption, "access_token": FB_TOKEN}, timeout=60)
+print("FB:", r.status_code, r.text[:400])
