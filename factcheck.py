@@ -58,55 +58,51 @@ def get_news():
             seen.add(k); uniq.append(it)
     return uniq
 
-FALLBACK = [{"title": "President Ruto flags off first Turkana crude oil shipment to Mombasa", "source": "Citizen", "img": ""}]
+FALLBACK = [{"title": "President Ruto says 75pc of Turkana oil revenue will go to National Government, 20pc Turkana County and 5pc local communities", "source": "Citizen", "img": ""}]
 items = get_news() or FALLBACK
 day = datetime.now(timezone.utc).timetuple().tm_yday
 data = items[day % len(items)]
 claim = data["title"]
 source = data["source"] or "Kenya News"
-is_trusted = any(t in source.lower() for t in TRUSTED)
-mode = "NEWS" if is_trusted else "NEWS"
-if source.lower() in ["", "unknown"]:
-    mode = "FACTCHECK"
+mode = "NEWS"
 print(f"MODE: {mode} | {claim} | SOURCE: {source} | HAS PHOTO: {bool(data.get('img'))}")
 
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 if not os.path.exists(FONT_BOLD):
     FONT_BOLD = "DejaVuSans-Bold.ttf"; FONT_REG = "DejaVuSans.ttf"
-font_head = ImageFont.truetype(FONT_BOLD, 68)
-font_break = ImageFont.truetype(FONT_BOLD, 52)
-font_title = ImageFont.truetype(FONT_BOLD, 52)
-font_title_big = ImageFont.truetype(FONT_BOLD, 56)
+
+font_top = ImageFont.truetype(FONT_BOLD, 48)
+font_title = ImageFont.truetype(FONT_BOLD, 46)
+font_sub = ImageFont.truetype(FONT_REG, 30)
+font_date = ImageFont.truetype(FONT_BOLD, 26)
+font_logo = ImageFont.truetype(FONT_BOLD, 52)
 font_small = ImageFont.truetype(FONT_REG, 28)
-font_footer = ImageFont.truetype(FONT_BOLD, 32)
 
 W, H = 1080, 1080
 RED = (200, 0, 0)
-YELLOW = (255, 200, 0)
-BLACK = (0, 0, 0)
+YELLOW = (255, 210, 0)
 WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
 DARK = (12, 12, 12)
 
-def draw_header(draw):
-    draw.rectangle([0, 0, W, 190], fill=RED)
-    draw.text((40, 15), "KDAILY", fill=WHITE, font=font_head)
-    draw.text((40, 95), "NEWS", fill=WHITE, font=font_head)
-    draw.rounded_rectangle([600, 50, 1040, 140], radius=45, fill=YELLOW)
-    draw.text((660, 62), "BREAKING", fill=BLACK, font=font_break)
+def make_short_title(text):
+    text = text.upper()
+    if "OIL" in text and ("REVENUE" in text or "TURKANA" in text):
+        return "HOW OIL MONEY WILL BE SHARED"
+    if "RUTO" in text and "FLAG" in text:
+        return "RUTO FLAGS OFF TURKANA OIL"
+    words = text.split()
+    return " ".join(words[:5])
 
-def draw_footer(draw):
-    draw.rectangle([0, 960, W, H], fill=BLACK)
-    draw.rectangle([0, 956, W, 960], fill=RED)
-    draw.text((40, 985), f"{datetime.now().strftime('%d %b %Y').upper()}  |  Follow @KDailyNews", fill=(255, 45, 45), font=font_footer)
-
-def draw_headline(draw, y_start, width=22, font=font_title):
-    wrapped = textwrap.wrap(claim.upper(), width=width)
-    y = y_start
-    for line in wrapped[:4]:
-        draw.text((40, y), line, fill=WHITE, font=font, stroke_width=2, stroke_fill=BLACK)
-        y += 68
-    return y
+def draw_ntv_footer(draw, y_base):
+    draw.rectangle([0, H-110, W, H], fill=BLACK)
+    draw.rectangle([0, H-114, W, H-110], fill=RED)
+    date_str = datetime.now().strftime("%B %d, %Y").upper()
+    draw.text((40, H-85), date_str, fill=YELLOW, font=font_date)
+    draw.text((40, H-50), "Follow @KDailyNews", fill=WHITE, font=font_small)
+    draw.text((850, H-95), "KDAILY", fill=YELLOW, font=font_logo)
+    draw.text((850, H-45), "NEWS", fill=WHITE, font=font_small)
 
 has_photo = False
 bg = None
@@ -119,7 +115,9 @@ if data.get("img"):
     except Exception as e:
         print(f"Photo fail: {e}")
 
-if mode == "NEWS" and has_photo:
+short_title = make_short_title(claim)
+
+if has_photo:
     w0, h0 = bg.size
     scale = max(W/w0, H/h0)
     bg = bg.resize((int(w0*scale), int(h0*scale)))
@@ -127,80 +125,54 @@ if mode == "NEWS" and has_photo:
     bg = bg.crop((left, top, left+W, top+H))
     overlay = Image.new("RGBA", (W, H), (0,0,0,0))
     od = ImageDraw.Draw(overlay)
-    for y in range(450, H):
-        alpha = int((y-450)/630*230)
+    for y in range(500, H):
+        alpha = int((y-500)/580*235)
         od.line([(0,y),(W,y)], fill=(0,0,0,alpha))
     bg = Image.alpha_composite(bg.convert("RGBA"), overlay).convert("RGB")
     draw = ImageDraw.Draw(bg)
-    draw_header(draw)
-    y_after = draw_headline(draw, 680, width=22, font=font_title)
-    draw.text((40, y_after+8), f"KDaily News  |  Nairobi, Kenya", fill=WHITE, font=font_small)
-    draw_footer(draw)
+    draw.text((40, 30), "NEWS", fill=WHITE, font=font_top)
+    draw.text((40, 85), "UPDATE", fill=WHITE, font=font_top)
+    y = 680
+    draw.rectangle([40, y, 55, y+130], fill=YELLOW)
+    title_lines = textwrap.wrap(short_title, width=24)
+    for line in title_lines[:2]:
+        draw.text((70, y), line, fill=YELLOW, font=font_title)
+        y += 52
+    y += 8
+    sub_lines = textwrap.wrap(claim, width=52)
+    for line in sub_lines[:3]:
+        draw.text((40, y), line, fill=WHITE, font=font_sub)
+        y += 38
+    draw_ntv_footer(draw, y)
     bg.save("factcheck.png")
-
-elif mode == "NEWS" and not has_photo:
-    img = Image.new("RGB", (W, H), DARK)
-    draw = ImageDraw.Draw(img)
-    for i in range(0, W, 60):
-        draw.line([(i, 190), (i+300, H)], fill=(20,20,20), width=1)
-    draw_header(draw)
-    draw.text((40, 260), "BREAKING NEWS  |  KENYA", fill=YELLOW, font=font_footer)
-    y_after = draw_headline(draw, 330, width=21, font=font_title_big)
-    draw.rectangle([40, y_after+20, 340, y_after+48], fill=RED)
-    draw.text((40, y_after+60), f"KDaily News  |  Nairobi, Kenya", fill=WHITE, font=font_small)
-    draw.text((40, y_after+110), "More details to follow as this story develops.", fill=(180,180,180), font=font_small)
-    draw_footer(draw)
-    img.save("factcheck.png")
 
 else:
     img = Image.new("RGB", (W, H), DARK)
     draw = ImageDraw.Draw(img)
-    draw.rectangle([0, 0, W, 190], fill=RED)
-    draw.text((40, 15), "KDAILY", fill=WHITE, font=font_head)
-    draw.text((40, 95), "FACT CHECK", fill=WHITE, font=font_head)
-    draw.rounded_rectangle([680, 50, 1040, 140], radius=45, fill=YELLOW)
-    draw.text((720, 62), "CHECKED", fill=BLACK, font=font_break)
-    draw.text((40, 230), "CLAIM:", fill=YELLOW, font=font_footer)
-    wrapped = textwrap.wrap(claim, width=38)
-    y = 280
-    for line in wrapped[:6]:
-        draw.text((40, y), line, fill=WHITE, font=font_small)
-        y += 36
-    draw.rectangle([40, 560, W-40, 760], fill=(34, 197, 94))
-    draw.text((60, 590), "VERDICT: TRUE", fill=WHITE, font=font_head)
-    draw.text((60, 680), "VERIFIED BY KDAILY NEWS DESK", fill=WHITE, font=font_small)
-    draw.rectangle([0, 960, W, H], fill=BLACK)
-    draw.rectangle([0, 956, W, 960], fill=RED)
-    draw.text((40, 985), f"KDaily News  |  #KDailyFactCheck", fill=(150,150,150), font=font_small)
+    draw.text((40, 30), "NEWS", fill=WHITE, font=font_top)
+    draw.text((40, 85), "UPDATE", fill=WHITE, font=font_top)
+    draw.text((40, 260), "BREAKING NEWS  |  KENYA", fill=YELLOW, font=font_date)
+    y = 330
+    draw.rectangle([40, y, 55, y+130], fill=YELLOW)
+    title_lines = textwrap.wrap(short_title, width=24)
+    for line in title_lines[:2]:
+        draw.text((70, y), line, fill=YELLOW, font=font_title)
+        y += 52
+    y += 20
+    sub_lines = textwrap.wrap(claim, width=52)
+    for line in sub_lines[:4]:
+        draw.text((40, y), line, fill=WHITE, font=font_sub)
+        y += 38
+    draw_ntv_footer(draw, y)
     img.save("factcheck.png")
 
 print("Saved factcheck.png")
 
-# NEW CAPTION - Sounds like a real newsroom, not a referral
-if mode == "NEWS":
-    caption = f"""📰 BREAKING | KDAILY NEWS
+caption = f"""{claim}
 
-{claim}
+Follow KDaily News for more updates.
 
-Details are emerging on this developing story. KDaily News will keep you updated as more information comes in from our news desk in Nairobi.
-
-What are your thoughts on this? Drop your comment below 👇
-
-Follow KDaily News for verified, up-to-the-minute coverage from across Kenya.
-
-#KDailyNews #Kenya #Nairobi #BreakingNews #KenyaNews"""
-else:
-    caption = f"""🔍 KDAILY FACT CHECK
-
-CLAIM: "{claim}"
-
-VERDICT: TRUE ✅
-
-Our news desk has verified this report.
-
-Follow KDaily News for verified news, not rumours.
-
-#KDailyFactCheck #Kenya #KDailyNews"""
+#KDailyNews #Kenya #Nairobi #BreakingNews"""
 
 if not FB_TOKEN or not FB_PAGE_ID:
     print("Missing FB secrets")
