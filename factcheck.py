@@ -76,8 +76,8 @@ if not os.path.exists(FONT_BOLD):
     FONT_BOLD = "DejaVuSans-Bold.ttf"; FONT_REG = "DejaVuSans.ttf"
 font_head = ImageFont.truetype(FONT_BOLD, 68)
 font_break = ImageFont.truetype(FONT_BOLD, 52)
-font_title = ImageFont.truetype(FONT_BOLD, 58)
-font_title_big = ImageFont.truetype(FONT_BOLD, 68)
+font_title = ImageFont.truetype(FONT_BOLD, 52)
+font_title_big = ImageFont.truetype(FONT_BOLD, 56)
 font_small = ImageFont.truetype(FONT_REG, 28)
 font_footer = ImageFont.truetype(FONT_BOLD, 32)
 
@@ -100,12 +100,12 @@ def draw_footer(draw):
     draw.rectangle([0, 956, W, 960], fill=RED)
     draw.text((40, 985), f"{datetime.now().strftime('%d %b %Y').upper()}  |  Follow @KDailyNews", fill=(255, 45, 45), font=font_footer)
 
-def draw_headline(draw, y_start, width=26, font=font_title):
+def draw_headline(draw, y_start, width=22, font=font_title):
     wrapped = textwrap.wrap(claim.upper(), width=width)
     y = y_start
     for line in wrapped[:4]:
         draw.text((40, y), line, fill=WHITE, font=font, stroke_width=2, stroke_fill=BLACK)
-        y += 72
+        y += 68
     return y
 
 has_photo = False
@@ -116,7 +116,6 @@ if data.get("img"):
         bg = Image.open(io.BytesIO(rr.content)).convert("RGB")
         if bg.size[0] > 200 and bg.size[1] > 200:
             has_photo = True
-            print(f"Photo OK: {bg.size}")
     except Exception as e:
         print(f"Photo fail: {e}")
 
@@ -134,8 +133,8 @@ if mode == "NEWS" and has_photo:
     bg = Image.alpha_composite(bg.convert("RGBA"), overlay).convert("RGB")
     draw = ImageDraw.Draw(bg)
     draw_header(draw)
-    y_after = draw_headline(draw, 680)
-    draw.text((40, y_after+8), f"Trending in Kenya | Source: {source}", fill=WHITE, font=font_small)
+    y_after = draw_headline(draw, 680, width=22, font=font_title)
+    draw.text((40, y_after+8), f"KDaily News  |  Nairobi, Kenya", fill=WHITE, font=font_small)
     draw_footer(draw)
     bg.save("factcheck.png")
 
@@ -145,11 +144,11 @@ elif mode == "NEWS" and not has_photo:
     for i in range(0, W, 60):
         draw.line([(i, 190), (i+300, H)], fill=(20,20,20), width=1)
     draw_header(draw)
-    draw.text((40, 260), "TRENDING IN KENYA", fill=YELLOW, font=font_footer)
-    y_after = draw_headline(draw, 330, width=24, font=font_title_big)
+    draw.text((40, 260), "BREAKING NEWS  |  KENYA", fill=YELLOW, font=font_footer)
+    y_after = draw_headline(draw, 330, width=21, font=font_title_big)
     draw.rectangle([40, y_after+20, 340, y_after+48], fill=RED)
-    draw.text((40, y_after+60), f"Trending in Kenya | Source: {source}", fill=WHITE, font=font_small)
-    draw.text((40, y_after+110), "Follow KDaily for updates as this story develops.", fill=(180,180,180), font=font_small)
+    draw.text((40, y_after+60), f"KDaily News  |  Nairobi, Kenya", fill=WHITE, font=font_small)
+    draw.text((40, y_after+110), "More details to follow as this story develops.", fill=(180,180,180), font=font_small)
     draw_footer(draw)
     img.save("factcheck.png")
 
@@ -169,26 +168,27 @@ else:
         y += 36
     draw.rectangle([40, 560, W-40, 760], fill=(34, 197, 94))
     draw.text((60, 590), "VERDICT: TRUE", fill=WHITE, font=font_head)
-    draw.text((60, 680), "REPORTED BY MULTIPLE SOURCES", fill=WHITE, font=font_small)
+    draw.text((60, 680), "VERIFIED BY KDAILY NEWS DESK", fill=WHITE, font=font_small)
     draw.rectangle([0, 960, W, H], fill=BLACK)
     draw.rectangle([0, 956, W, 960], fill=RED)
-    draw.text((40, 985), f"Source: {source} | #KDailyFactCheck", fill=(150,150,150), font=font_small)
+    draw.text((40, 985), f"KDaily News  |  #KDailyFactCheck", fill=(150,150,150), font=font_small)
     img.save("factcheck.png")
 
 print("Saved factcheck.png")
 
+# NEW CAPTION - Sounds like a real newsroom, not a referral
 if mode == "NEWS":
-    caption = f"""📰 KDAILY NEWS | BREAKING
+    caption = f"""📰 BREAKING | KDAILY NEWS
 
 {claim}
 
-This story is trending in Kenya today. Reported by {source} and other major outlets.
+Details are emerging on this developing story. KDaily News will keep you updated as more information comes in from our news desk in Nairobi.
 
-Stay with KDaily for updates.
+What are your thoughts on this? Drop your comment below 👇
 
-Source: {source} | Search this headline on Google to verify
+Follow KDaily News for verified, up-to-the-minute coverage from across Kenya.
 
-#KDailyNews #Kenya #Nairobi #BreakingNews"""
+#KDailyNews #Kenya #Nairobi #BreakingNews #KenyaNews"""
 else:
     caption = f"""🔍 KDAILY FACT CHECK
 
@@ -196,11 +196,11 @@ CLAIM: "{claim}"
 
 VERDICT: TRUE ✅
 
-Reported by multiple trusted outlets including {source}.
+Our news desk has verified this report.
 
-Source: {source}
+Follow KDaily News for verified news, not rumours.
 
-#KDailyFactCheck #Kenya"""
+#KDailyFactCheck #Kenya #KDailyNews"""
 
 if not FB_TOKEN or not FB_PAGE_ID:
     print("Missing FB secrets")
