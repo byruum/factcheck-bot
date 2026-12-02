@@ -65,7 +65,7 @@ if len(items) >= 3:
     verdict = "TRUE - REPORTED BY MULTIPLE SOURCES"
     verdict_short = "TRUE"
     color = (34, 197, 94)  # green
-    explanation = f"This story is trending in Kenya today and reported by multiple trusted outlets including {claim_data['source']}. Our auto-check found {len(items)} related reports."
+    explanation = f"This story is trending in Kenya today and reported by multiple trusted outlets including {claim_data['source']}."
 else:
     verdict = "UNVERIFIED - NEEDS MORE SOURCES"
     verdict_short = "UNVERIFIED"
@@ -73,7 +73,7 @@ else:
     explanation = f"This is trending today via {claim_data['source']}. Only one source found so far, so treat with caution. We will update as more outlets confirm."
 
 print(f"CLAIM: {claim}")
-print(f"VERDICT: {verdict_short} | Sources: {len(items)}")
+print(f"VERDICT: {verdict_short}")
 
 # --- 3. CREATE IMAGE ---
 W, H = 1080, 1080
@@ -123,8 +123,7 @@ VERDICT: {verdict_short} ✅
 
 {explanation}
 
-Source: {claim_data['source']}
-Link: {claim_data['link']}
+Source: {claim_data['source']} | Search this headline on Google to verify
 
 #KDailyFactCheck #Kenya #FactCheck #Nairobi"""
 
