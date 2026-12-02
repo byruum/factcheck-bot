@@ -7,8 +7,6 @@ FB_TOKEN = os.environ.get("FB_PAGE_TOKEN")
 FB_PAGE_ID = os.environ.get("FB_PAGE_ID")
 
 TRUSTED = ["citizen", "nation", "ntv", "ktn", "capital", "standard", "tuko", "kbc", "the star", "pulselive", "k24", "business daily", "business", "daily nation", "east african", "the eastafrican", "kahawa", "mpasho", "kenyans", "citizen digital"]
-
-# NEW: Ban social media as sources - they cause Fact Check mode
 BANNED = ["facebook", "instagram", "twitter", "x.com", "youtube", "tiktok", "linkedin", "reddit", "whatsapp"]
 
 def get_news():
@@ -27,7 +25,6 @@ def get_news():
                 title = item.findtext("title") or ""
                 source = item.findtext("source") or ""
                 desc = item.findtext("description") or ""
-                # SKIP Facebook / social posts
                 if any(b in source.lower() for b in BANNED):
                     continue
                 if any(b in title.lower() for b in ["facebook", "instagram"]):
@@ -68,9 +65,7 @@ data = items[day % len(items)]
 claim = data["title"]
 source = data["source"] or "Kenya News"
 is_trusted = any(t in source.lower() for t in TRUSTED)
-# NEW LOGIC: If source is real news, always NEWS. Fact Check only if truly unknown
 mode = "NEWS" if is_trusted else "NEWS"
-# Only go to FACTCHECK if source is totally empty / weird
 if source.lower() in ["", "unknown"]:
     mode = "FACTCHECK"
 print(f"MODE: {mode} | {claim} | SOURCE: {source} | HAS PHOTO: {bool(data.get('img'))}")
@@ -152,7 +147,7 @@ elif mode == "NEWS" and not has_photo:
     draw_header(draw)
     draw.text((40, 260), "TRENDING IN KENYA", fill=YELLOW, font=font_footer)
     y_after = draw_headline(draw, 330, width=24, font=font_title_big)
-    draw.rectangle([40, y_after+20, 300, 28], fill=RED)
+    draw.rectangle([40, y_after+20, 340, y_after+48], fill=RED)
     draw.text((40, y_after+60), f"Trending in Kenya | Source: {source}", fill=WHITE, font=font_small)
     draw.text((40, y_after+110), "Follow KDaily for updates as this story develops.", fill=(180,180,180), font=font_small)
     draw_footer(draw)
@@ -167,7 +162,6 @@ else:
     draw.rounded_rectangle([680, 50, 1040, 140], radius=45, fill=YELLOW)
     draw.text((720, 62), "CHECKED", fill=BLACK, font=font_break)
     draw.text((40, 230), "CLAIM:", fill=YELLOW, font=font_footer)
-    # FIXED: Show up to 6 lines, not 4, so claim never cuts off
     wrapped = textwrap.wrap(claim, width=38)
     y = 280
     for line in wrapped[:6]:
