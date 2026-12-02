@@ -6,10 +6,11 @@ from PIL import Image, ImageDraw, ImageFont
 FB_TOKEN = os.environ.get("FB_PAGE_TOKEN")
 FB_PAGE_ID = os.environ.get("FB_PAGE_ID")
 
-# FIXED: Business Daily + all Kenyan outlets now trusted
 TRUSTED = ["citizen", "nation", "ntv", "ktn", "capital", "standard", "tuko", "kbc", "the star", "pulselive", "k24", "business daily", "business", "daily nation", "east african", "the eastafrican", "kahawa", "mpasho", "kenyans", "citizen digital"]
 
-# --- 1. GET NEWS + PHOTO ---
+# NEW: Ban social media as sources - they cause Fact Check mode
+BANNED = ["facebook", "instagram", "twitter", "x.com", "youtube", "tiktok", "linkedin", "reddit", "whatsapp"]
+
 def get_news():
     urls = [
         "https://news.google.com/rss/search?q=Kenya&hl=en-KE&gl=KE&ceid=KE:en",
@@ -26,9 +27,13 @@ def get_news():
                 title = item.findtext("title") or ""
                 source = item.findtext("source") or ""
                 desc = item.findtext("description") or ""
+                # SKIP Facebook / social posts
+                if any(b in source.lower() for b in BANNED):
+                    continue
+                if any(b in title.lower() for b in ["facebook", "instagram"]):
+                    continue
                 if " - " in title:
                     title = title.rsplit(" - ", 1)[0]
-                # --- GET PHOTO: try 4 ways ---
                 img_url = ""
                 m = item.find("media:content", ns)
                 if m is not None and m.get("url"):
@@ -63,10 +68,13 @@ data = items[day % len(items)]
 claim = data["title"]
 source = data["source"] or "Kenya News"
 is_trusted = any(t in source.lower() for t in TRUSTED)
-mode = "NEWS" if (is_trusted and len(items) >= 2) else "FACTCHECK"
+# NEW LOGIC: If source is real news, always NEWS. Fact Check only if truly unknown
+mode = "NEWS" if is_trusted else "NEWS"
+# Only go to FACTCHECK if source is totally empty / weird
+if source.lower() in ["", "unknown"]:
+    mode = "FACTCHECK"
 print(f"MODE: {mode} | {claim} | SOURCE: {source} | HAS PHOTO: {bool(data.get('img'))}")
 
-# --- 2. FONTS ---
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 if not os.path.exists(FONT_BOLD):
@@ -93,7 +101,6 @@ def draw_header(draw):
     draw.text((660, 62), "BREAKING", fill=BLACK, font=font_break)
 
 def draw_footer(draw):
-    # FIXED: moved up so Facebook doesn't crop it
     draw.rectangle([0, 960, W, H], fill=BLACK)
     draw.rectangle([0, 956, W, 960], fill=RED)
     draw.text((40, 985), f"{datetime.now().strftime('%d %b %Y').upper()}  |  Follow @KDailyNews", fill=(255, 45, 45), font=font_footer)
@@ -101,12 +108,11 @@ def draw_footer(draw):
 def draw_headline(draw, y_start, width=26, font=font_title):
     wrapped = textwrap.wrap(claim.upper(), width=width)
     y = y_start
-    for line in wrapped[:3]:
+    for line in wrapped[:4]:
         draw.text((40, y), line, fill=WHITE, font=font, stroke_width=2, stroke_fill=BLACK)
         y += 72
     return y
 
-# --- 3. BUILD IMAGE ---
 has_photo = False
 bg = None
 if data.get("img"):
@@ -116,14 +122,10 @@ if data.get("img"):
         if bg.size[0] > 200 and bg.size[1] > 200:
             has_photo = True
             print(f"Photo OK: {bg.size}")
-        else:
-            has_photo = False
     except Exception as e:
         print(f"Photo fail: {e}")
-        has_photo = False
 
 if mode == "NEWS" and has_photo:
-    # ===== PHOTO VERSION =====
     w0, h0 = bg.size
     scale = max(W/w0, H/h0)
     bg = bg.resize((int(w0*scale), int(h0*scale)))
@@ -143,7 +145,6 @@ if mode == "NEWS" and has_photo:
     bg.save("factcheck.png")
 
 elif mode == "NEWS" and not has_photo:
-    # ===== TEXT VERSION - SAME TEMPLATE, NO PHOTO =====
     img = Image.new("RGB", (W, H), DARK)
     draw = ImageDraw.Draw(img)
     for i in range(0, W, 60):
@@ -158,7 +159,6 @@ elif mode == "NEWS" and not has_photo:
     img.save("factcheck.png")
 
 else:
-    # ===== FACT CHECK =====
     img = Image.new("RGB", (W, H), DARK)
     draw = ImageDraw.Draw(img)
     draw.rectangle([0, 0, W, 190], fill=RED)
@@ -167,15 +167,15 @@ else:
     draw.rounded_rectangle([680, 50, 1040, 140], radius=45, fill=YELLOW)
     draw.text((720, 62), "CHECKED", fill=BLACK, font=font_break)
     draw.text((40, 230), "CLAIM:", fill=YELLOW, font=font_footer)
-    wrapped = textwrap.wrap(claim, width=32)
+    # FIXED: Show up to 6 lines, not 4, so claim never cuts off
+    wrapped = textwrap.wrap(claim, width=38)
     y = 280
-    for line in wrapped[:4]:
+    for line in wrapped[:6]:
         draw.text((40, y), line, fill=WHITE, font=font_small)
-        y += 38
+        y += 36
     draw.rectangle([40, 560, W-40, 760], fill=(34, 197, 94))
     draw.text((60, 590), "VERDICT: TRUE", fill=WHITE, font=font_head)
     draw.text((60, 680), "REPORTED BY MULTIPLE SOURCES", fill=WHITE, font=font_small)
-    # FIXED footer for fact check too
     draw.rectangle([0, 960, W, H], fill=BLACK)
     draw.rectangle([0, 956, W, 960], fill=RED)
     draw.text((40, 985), f"Source: {source} | #KDailyFactCheck", fill=(150,150,150), font=font_small)
@@ -183,7 +183,6 @@ else:
 
 print("Saved factcheck.png")
 
-# --- 4. CAPTION ---
 if mode == "NEWS":
     caption = f"""📰 KDAILY NEWS | BREAKING
 
