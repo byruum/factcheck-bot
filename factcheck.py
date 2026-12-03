@@ -1,4 +1,4 @@
-import os, requests, textwrap, io, re
+import os, requests, textwrap, io, re, subprocess
 from datetime import datetime, timezone
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw, ImageFont
@@ -32,23 +32,36 @@ def get_news():
                 if " - " in title:
                     title = title.rsplit(" - ", 1)[0]
                 img_url = ""
-                m = item.find("media:content", ns)
-                if m is not None and m.get("url"):
-                    img_url = m.get("url")
+                video_url = ""
+                for m in item.findall("media:content", ns):
+                    mtype = (m.get("type") or "").lower()
+                    murl = m.get("url") or ""
+                    if "video" in mtype and murl and not video_url:
+                        video_url = murl
+                    if "image" in mtype and murl and not img_url:
+                        img_url = murl
                 if not img_url:
                     t = item.find("media:thumbnail", ns)
                     if t is not None and t.get("url"):
                         img_url = t.get("url")
                 if not img_url:
                     enc = item.find("enclosure")
-                    if enc is not None and enc.get("url") and "image" in (enc.get("type") or ""):
-                        img_url = enc.get("url")
+                    if enc is not None and enc.get("url"):
+                        etype = (enc.get("type") or "").lower()
+                        if "video" in etype:
+                            video_url = enc.get("url")
+                        elif "image" in etype:
+                            img_url = enc.get("url")
                 if not img_url:
                     found = re.findall(r'img[^>]+src="([^"]+)"', desc)
                     if found:
                         img_url = found[0]
+                if not video_url:
+                    vfound = re.findall(r'(https?://[^\s"\']+\.mp4[^\s"\']*)', desc)
+                    if vfound:
+                        video_url = vfound[0]
                 if len(title) > 20:
-                    items.append({"title": title.strip(), "source": source, "img": img_url})
+                    items.append({"title": title.strip(), "source": source, "img": img_url, "video": video_url})
         except Exception as e:
             print(f"RSS fail: {e}")
     seen=set(); uniq=[]
@@ -58,14 +71,13 @@ def get_news():
             seen.add(k); uniq.append(it)
     return uniq
 
-FALLBACK = [{"title": "President Ruto says 75pc of Turkana oil revenue will go to National Government, 20pc Turkana County and 5pc local communities", "source": "Citizen", "img": ""}]
+FALLBACK = [{"title": "President Ruto says 75pc of Turkana oil revenue will go to National Government, 20pc Turkana County and 5pc local communities", "source": "Citizen", "img": "", "video": ""}]
 items = get_news() or FALLBACK
 day = datetime.now(timezone.utc).timetuple().tm_yday
 data = items[day % len(items)]
 claim = data["title"]
 source = data["source"] or "Kenya News"
-mode = "NEWS"
-print(f"MODE: {mode} | {claim} | SOURCE: {source} | HAS PHOTO: {bool(data.get('img'))}")
+print(f"NEWS | {claim} | SOURCE: {source} | PHOTO: {bool(data.get('img'))} | VIDEO: {bool(data.get('video'))}")
 
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -80,11 +92,11 @@ font_logo = ImageFont.truetype(FONT_BOLD, 52)
 font_small = ImageFont.truetype(FONT_REG, 28)
 
 W, H = 1080, 1080
-RED = (200, 0, 0)
 YELLOW = (255, 210, 0)
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 DARK = (12, 12, 12)
+RED = (200, 0, 0)
 
 def make_short_title(text):
     text = text.upper()
@@ -104,6 +116,47 @@ def draw_ntv_footer(draw, y_base):
     draw.text((850, H-95), "KDAILY", fill=YELLOW, font=font_logo)
     draw.text((850, H-45), "NEWS", fill=WHITE, font=font_small)
 
+# ===== NEW: MAKE KDAILY WATERMARK FOR VIDEO (MONETIZATION) =====
+def make_kdaily_watermark():
+    # Transparent image 1080x120 with KDAILY on top
+    wm = Image.new("RGBA", (1080, 140), (0,0,0,0))
+    d = ImageDraw.Draw(wm)
+    # Black semi-transparent bar on top
+    d.rectangle([0, 0, 1080, 110], fill=(0,0,0,140))
+    # Red line under bar
+    d.rectangle([0, 110, 1080, 115], fill=(200,0,0,255))
+    try:
+        f1 = ImageFont.truetype(FONT_BOLD, 52)
+        f2 = ImageFont.truetype(FONT_BOLD, 32)
+    except:
+        f1 = font_logo; f2 = font_small
+    d.text((30, 25), "KDAILY", fill=(255,210,0,255), font=f1)
+    d.text((250, 30), "NEWS", fill=(255,255,255,255), font=f1)
+    d.text((650, 35), "BREAKING NEWS | KENYA", fill=(255,255,255,255), font=f2)
+    wm.save("kdaily_watermark.png")
+    return "kdaily_watermark.png"
+
+def add_kdaily_to_video(input_video, output_video):
+    # Uses ffmpeg to burn KDAILY watermark on TOP of video - whole video
+    wm = make_kdaily_watermark()
+    cmd = [
+        "ffmpeg", "-y",
+        "-i", input_video,
+        "-i", wm,
+        "-filter_complex", "[0:v]scale=1080:1080:force_original_aspect_ratio=decrease,pad=1080:1080:(ow-iw)/2:(oh-ih)/2[base];[base][1:v]overlay=0:0:shortest=1",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-c:a", "aac", "-shortest",
+        output_video
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode == 0 and os.path.exists(output_video):
+        print("KDAILY watermark added to video - MONETIZATION READY")
+        return True
+    else:
+        print(f"ffmpeg watermark fail: {result.stderr[-500:]}")
+        return False
+
+# ===== PHOTO IMAGE - SAME AS BEFORE =====
 has_photo = False
 bg = None
 if data.get("img"):
@@ -145,7 +198,6 @@ if has_photo:
         y += 38
     draw_ntv_footer(draw, y)
     bg.save("factcheck.png")
-
 else:
     img = Image.new("RGB", (W, H), DARK)
     draw = ImageDraw.Draw(img)
@@ -167,7 +219,6 @@ else:
     img.save("factcheck.png")
 
 print("Saved factcheck.png")
-
 caption = f"""{claim}
 
 Follow KDaily News for more updates.
@@ -178,6 +229,34 @@ if not FB_TOKEN or not FB_PAGE_ID:
     print("Missing FB secrets")
     exit(0)
 
-with open("factcheck.png", "rb") as f:
-    r = requests.post(f"https://graph.facebook.com/v19.0/{FB_PAGE_ID}/photos", files={"source": f}, data={"caption": caption, "access_token": FB_TOKEN}, timeout=60)
-print("FB:", r.status_code, r.text[:400])
+# ===== POST: VIDEO FIRST WITH KDAILY ON TOP, THEN PHOTO =====
+video_file = None
+if data.get("video"):
+    try:
+        print(f"Downloading video: {data['video']}")
+        vr = requests.get(data["video"], timeout=60, headers={"User-Agent": "Mozilla/5.0"})
+        with open("news_video.mp4", "wb") as vf:
+            vf.write(vr.content)
+        if os.path.getsize("news_video.mp4") > 100000:
+            # ADD KDAILY WATERMARK ON TOP - FOR MONETIZATION
+            if add_kdaily_to_video("news_video.mp4", "news_video_kdaily.mp4"):
+                video_file = "news_video_kdaily.mp4"
+            else:
+                video_file = "news_video.mp4"  # fallback: post original if ffmpeg fails
+            print(f"Video ready: {video_file}")
+    except Exception as e:
+        print(f"Video fail: {e}")
+
+if video_file:
+    with open(video_file, "rb") as f:
+        r = requests.post(
+            f"https://graph.facebook.com/v19.0/{FB_PAGE_ID}/videos",
+            files={"file": f},
+            data={"description": caption, "access_token": FB_TOKEN, "title": short_title},
+            timeout=180
+        )
+    print("FB VIDEO:", r.status_code, r.text[:500])
+else:
+    with open("factcheck.png", "rb") as f:
+        r = requests.post(f"https://graph.facebook.com/v19.0/{FB_PAGE_ID}/photos", files={"source": f}, data={"caption": caption, "access_token": FB_TOKEN}, timeout=60)
+    print("FB PHOTO:", r.status_code, r.text[:400])
