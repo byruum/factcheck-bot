@@ -1,9 +1,10 @@
 name: KDaily Fact Check Bot
+
 on:
   schedule:
-    - cron: '0 6 * * *'
+    - cron: '0 */2 * * *'
   workflow_dispatch:
-  push:
+
 jobs:
   post:
     runs-on: ubuntu-latest
@@ -12,6 +13,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - run: pip install requests Pillow
       - run: python factcheck.py
         env:
