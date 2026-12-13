@@ -2,18 +2,30 @@ name: KDaily Fact Check Bot
 
 on:
   schedule:
-    - cron: '0 6 * * *'
+    # Every 2 hours - for trending / most recent clips
+    # 03:00 UTC = 06:00 EAT, then 05:00, 07:00, 09:00, 11:00, 13:00, 15:00, 17:00, 19:00, 21:00 UTC
+    - cron: '0 */2 * * *'
   workflow_dispatch:
-  push:
 
 jobs:
   post:
     runs-on: ubuntu-latest
+    # Stop 2 runs posting same clip at same time
+    concurrency:
+      group: kdaily-post
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      # Needed to burn your KDAILY logo on video
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
       - run: pip install requests Pillow
       - run: python factcheck.py
         env:
