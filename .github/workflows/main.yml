@@ -12,7 +12,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install requests
-      - run: python autopost.py
+      - run: python factcheck.py
         env:
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
