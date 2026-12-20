@@ -1,262 +1,99 @@
-import os, requests, textwrap, io, re, subprocess
-from datetime import datetime, timezone
-import xml.etree.ElementTree as ET
-from PIL import Image, ImageDraw, ImageFont
+import os, requests
+from datetime import datetime, timedelta
 
 FB_TOKEN = os.environ.get("FB_PAGE_TOKEN")
 FB_PAGE_ID = os.environ.get("FB_PAGE_ID")
 
-TRENDING_QUERIES = [
-    "Kenya trending",
-    "Nairobi breaking news",
-    "Ruto Kenya",
-    "Kenya politics today",
-    "Kenya sports",
-    "Kenya entertainment",
+POSTS = [
+    {
+        "day": 0,
+        "text": """Do you know you can post on Facebook even when you are sleeping.
+
+It is called autoposting.
+
+You write 7 posts on Sunday, Facebook posts them for you all week.
+
+Be honest. How many days did your page go silent last week because you were busy. Tell me the number. Mine was 3 days before I learned this.
+
+DailyDigital Autoposting LearnWithMe"""
+    },
+    {
+        "day": 1,
+        "text": """How autoposting really works.
+
+You write 7 posts on Sunday. You schedule them in Meta Business Suite. Facebook posts them daily at 7pm.
+
+No app. No paying anyone.
+
+What is stopping you from trying it. Is it that you do not know how, or you do not believe it works. Tell me which one."""
+    },
+    {
+        "day": 2,
+        "text": """3 ways people kill their page with autoposting.
+
+First, they use fake Play Store apps that ask for password, then the page gets stolen. Second, they post 20 times a day, Facebook thinks it is spam. Third, they schedule and disappear, they never reply to comments.
+
+Which one have you seen someone do. Just tell us what happened, no need to mention names."""
+    },
+    {
+        "day": 3,
+        "text": """Best time to autopost in Kenya.
+
+Morning 7am to 8am. Lunch 1pm to 2pm. Evening 7pm to 9pm.
+
+I use 7pm because that is when people are on their phones after work.
+
+Quick test. What time is it right now on your phone when you see this. Drop the time and where you are. Eldoret, Nairobi, Kisumu, Mombasa. Let us see who is online."""
+    },
+    {
+        "day": 4,
+        "text": """Free tools for autoposting.
+
+Meta Business Suite is free, official and safest. Buffer has a free plan.
+
+Someone in Eldoret was charging 2000 shillings to teach this. You just got it free.
+
+If someone charged you before to teach you Facebook scheduling, how much did they ask. I want to hear the craziest price."""
+    },
+    {
+        "day": 5,
+        "text": """My weekly system.
+
+Sunday I write 7 posts and schedule all. Monday to Saturday I only reply to comments. Sunday I repeat.
+
+I do not post when I feel like it. I post when my followers are online.
+
+What is your biggest problem with posting. Is it no ideas, no time, or fear people will laugh. Pick one and explain in one line."""
+    },
+    {
+        "day": 6,
+        "text": """This whole week I posted every day without stress. That is the power of autoposting.
+
+Next week we go deeper. Coding, web development and money ideas.
+
+If you could learn only one skill in 2026 that can pay you, building websites, coding, or selling digital products, which one would you pick and why. Do not just say the name, tell me why you need the money."""
+    },
 ]
 
-BANNED = ["facebook", "instagram", "twitter", "x.com", "youtube", "tiktok", "linkedin", "reddit", "whatsapp"]
-
-def get_news():
-    items = []
-    ns = {"media": "http://search.yahoo.com/mrss/"}
-    for q in TRENDING_QUERIES:
-        url = f"https://news.google.com/rss/search?q={requests.utils.quote(q)}&hl=en-KE&gl=KE&ceid=KE:en&orderby=date"
-        try:
-            r = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
-            root = ET.fromstring(r.content)
-            for item in root.findall(".//item"):
-                title = item.findtext("title") or ""
-                source = item.findtext("source") or ""
-                desc = item.findtext("description") or ""
-                if any(b in source.lower() for b in BANNED):
-                    continue
-                if " - " in title:
-                    title = title.rsplit(" - ", 1)[0]
-                img_url = ""
-                video_url = ""
-                for m in item.findall("media:content", ns):
-                    mtype = (m.get("type") or "").lower()
-                    murl = m.get("url") or ""
-                    if "video" in mtype and murl and not video_url:
-                        video_url = murl
-                    if "image" in mtype and murl and not img_url:
-                        img_url = murl
-                if not img_url:
-                    t = item.find("media:thumbnail", ns)
-                    if t is not None and t.get("url"):
-                        img_url = t.get("url")
-                if not img_url:
-                    enc = item.find("enclosure")
-                    if enc is not None and enc.get("url"):
-                        etype = (enc.get("type") or "").lower()
-                        if "video" in etype:
-                            video_url = enc.get("url")
-                        elif "image" in etype:
-                            img_url = enc.get("url")
-                if not img_url:
-                    found = re.findall(r'img[^>]+src="([^"]+)"', desc)
-                    if found:
-                        img_url = found[0]
-                if not video_url:
-                    vfound = re.findall(r'(https?://[^\s"\']+\.mp4[^\s"\']*)', desc)
-                    if vfound:
-                        video_url = vfound[0]
-                if len(title) > 20:
-                    items.append({"title": title.strip(), "source": source, "img": img_url, "video": video_url})
-        except Exception as e:
-            print(f"RSS fail {q}: {e}")
-    seen = set(); uniq = []
-    for it in items:
-        k = it["title"].lower()[:60]
-        if k not in seen:
-            seen.add(k); uniq.append(it)
-    # Videos first = trending clips first
-    uniq.sort(key=lambda x: (1 if x["video"] else 0), reverse=True)
-    return uniq
-
-FALLBACK = [{"title": "President Ruto says 75pc of Turkana oil revenue will go to National Government, 20pc Turkana County and 5pc local communities", "source": "Citizen", "img": "", "video": ""}]
-items = get_news() or FALLBACK
-data = items[0]
-claim = data["title"]
-source = data["source"] or "Kenya News"
-print(f"TRENDING | {claim} | SOURCE: {source} | PHOTO: {bool(data.get('img'))} | VIDEO: {bool(data.get('video'))}")
-
-FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-if not os.path.exists(FONT_BOLD):
-    FONT_BOLD = "DejaVuSans-Bold.ttf"; FONT_REG = "DejaVuSans.ttf"
-
-font_top = ImageFont.truetype(FONT_BOLD, 48)
-font_title = ImageFont.truetype(FONT_BOLD, 46)
-font_sub = ImageFont.truetype(FONT_REG, 30)
-font_date = ImageFont.truetype(FONT_BOLD, 26)
-font_logo = ImageFont.truetype(FONT_BOLD, 52)
-font_small = ImageFont.truetype(FONT_REG, 28)
-
-W, H = 1080, 1080
-YELLOW = (255, 210, 0)
-WHITE = (255, 255, 255)
-BLACK = (0, 0, 0)
-DARK = (12, 12, 12)
-RED = (200, 0, 0)
-
-def make_short_title(text):
-    text = text.upper()
-    if "OIL" in text and ("REVENUE" in text or "TURKANA" in text):
-        return "HOW OIL MONEY WILL BE SHARED"
-    if "RUTO" in text and "FLAG" in text:
-        return "RUTO FLAGS OFF TURKANA OIL"
-    words = text.split()
-    return " ".join(words[:5])
-
-def draw_ntv_footer(draw, y_base):
-    draw.rectangle([0, H-110, W, H], fill=BLACK)
-    draw.rectangle([0, H-114, W, H-110], fill=RED)
-    date_str = datetime.now().strftime("%B %d, %Y").upper()
-    draw.text((40, H-85), date_str, fill=YELLOW, font=font_date)
-    draw.text((40, H-50), "Follow @KDailyNews", fill=WHITE, font=font_small)
-    draw.text((850, H-95), "KDAILY", fill=YELLOW, font=font_logo)
-    draw.text((850, H-45), "NEWS", fill=WHITE, font=font_small)
-
-def make_kdaily_watermark():
-    wm = Image.new("RGBA", (1080, 140), (0,0,0,0))
-    d = ImageDraw.Draw(wm)
-    d.rectangle([0, 0, 1080, 110], fill=(0,0,0,140))
-    d.rectangle([0, 110, 1080, 115], fill=(200,0,0,255))
-    try:
-        f1 = ImageFont.truetype(FONT_BOLD, 52)
-        f2 = ImageFont.truetype(FONT_BOLD, 32)
-    except:
-        f1 = font_logo; f2 = font_small
-    d.text((30, 25), "KDAILY", fill=(255,210,0,255), font=f1)
-    d.text((250, 30), "NEWS", fill=(255,255,255,255), font=f1)
-    d.text((650, 35), "TRENDING | KENYA", fill=(255,255,255,255), font=f2)
-    wm.save("kdaily_watermark.png")
-    return "kdaily_watermark.png"
-
-def add_kdaily_to_video(input_video, output_video):
-    wm = make_kdaily_watermark()
-    cmd = [
-        "ffmpeg", "-y",
-        "-i", input_video,
-        "-i", wm,
-        "-filter_complex", "[0:v]scale=1080:1080:force_original_aspect_ratio=decrease,pad=1080:1080:(ow-iw)/2:(oh-ih)/2[base];[base][1:v]overlay=0:0:shortest=1",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-        "-c:a", "aac", "-shortest",
-        output_video
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode == 0 and os.path.exists(output_video):
-        print("KDAILY watermark added to video")
-        return True
-    else:
-        print(f"ffmpeg watermark fail: {result.stderr[-500:]}")
-        return False
-
-# ===== MAKE PHOTO CARD - ALWAYS MADE =====
-has_photo = False
-bg = None
-if data.get("img"):
-    try:
-        rr = requests.get(data["img"], timeout=15, headers={"User-Agent": "Mozilla/5.0"})
-        bg = Image.open(io.BytesIO(rr.content)).convert("RGB")
-        if bg.size[0] > 200 and bg.size[1] > 200:
-            has_photo = True
-    except Exception as e:
-        print(f"Photo fail: {e}")
-
-short_title = make_short_title(claim)
-
-if has_photo:
-    w0, h0 = bg.size
-    scale = max(W/w0, H/h0)
-    bg = bg.resize((int(w0*scale), int(h0*scale)))
-    left = (bg.size[0]-W)//2; top = (bg.size[1]-H)//2
-    bg = bg.crop((left, top, left+W, top+H))
-    overlay = Image.new("RGBA", (W, H), (0,0,0,0))
-    od = ImageDraw.Draw(overlay)
-    for y in range(500, H):
-        alpha = int((y-500)/580*235)
-        od.line([(0,y),(W,y)], fill=(0,0,0,alpha))
-    bg = Image.alpha_composite(bg.convert("RGBA"), overlay).convert("RGB")
-    draw = ImageDraw.Draw(bg)
-    draw.text((40, 30), "NEWS", fill=WHITE, font=font_top)
-    draw.text((40, 85), "UPDATE", fill=WHITE, font=font_top)
-    y = 680
-    draw.rectangle([40, y, 55, y+130], fill=YELLOW)
-    title_lines = textwrap.wrap(short_title, width=24)
-    for line in title_lines[:2]:
-        draw.text((70, y), line, fill=YELLOW, font=font_title)
-        y += 52
-    y += 8
-    sub_lines = textwrap.wrap(claim, width=52)
-    for line in sub_lines[:3]:
-        draw.text((40, y), line, fill=WHITE, font=font_sub)
-        y += 38
-    draw_ntv_footer(draw, y)
-    bg.save("factcheck.png")
-else:
-    img = Image.new("RGB", (W, H), DARK)
-    draw = ImageDraw.Draw(img)
-    draw.text((40, 30), "NEWS", fill=WHITE, font=font_top)
-    draw.text((40, 85), "UPDATE", fill=WHITE, font=font_top)
-    draw.text((40, 260), "TRENDING  |  KENYA", fill=YELLOW, font=font_date)
-    y = 330
-    draw.rectangle([40, y, 55, y+130], fill=YELLOW)
-    title_lines = textwrap.wrap(short_title, width=24)
-    for line in title_lines[:2]:
-        draw.text((70, y), line, fill=YELLOW, font=font_title)
-        y += 52
-    y += 20
-    sub_lines = textwrap.wrap(claim, width=52)
-    for line in sub_lines[:4]:
-        draw.text((40, y), line, fill=WHITE, font=font_sub)
-        y += 38
-    draw_ntv_footer(draw, y)
-    img.save("factcheck.png")
-
-print("Saved factcheck.png")
-
-caption = f"""{claim}
-
-Source: {source}
-Follow KDaily News for trending clips in Kenya.
-
-#KDailyNews #Kenya #Nairobi #Trending #BreakingNews #KenyaTrending"""
-
 if not FB_TOKEN or not FB_PAGE_ID:
-    print("Missing FB secrets")
+    print("Missing FB secrets - set FB_PAGE_TOKEN and FB_PAGE_ID")
     exit(0)
 
-# ===== POST: VIDEO FIRST, PHOTO IF NO VIDEO - NEVER SKIP =====
-video_file = None
-if data.get("video"):
-    try:
-        print(f"Downloading video: {data['video']}")
-        vr = requests.get(data["video"], timeout=60, headers={"User-Agent": "Mozilla/5.0"})
-        with open("news_video.mp4", "wb") as vf:
-            vf.write(vr.content)
-        if os.path.getsize("news_video.mp4") > 100000:
-            if add_kdaily_to_video("news_video.mp4", "news_video_kdaily.mp4"):
-                video_file = "news_video_kdaily.mp4"
-            else:
-                video_file = "news_video.mp4"
-            print(f"Video ready: {video_file}")
-    except Exception as e:
-        print(f"Video fail: {e}")
+for post in POSTS:
+    publish_time = datetime.now() + timedelta(days=post["day"]+1)
+    publish_time = publish_time.replace(hour=16, minute=0, second=0, microsecond=0)
+    unix_time = int(publish_time.timestamp())
 
-if video_file:
-    with open(video_file, "rb") as f:
-        r = requests.post(
-            f"https://graph.facebook.com/v19.0/{FB_PAGE_ID}/videos",
-            files={"file": f},
-            data={"description": caption, "access_token": FB_TOKEN, "title": short_title},
-            timeout=180
-        )
-    print("FB VIDEO:", r.status_code, r.text[:500])
-else:
-    print("No video found, posting photo card instead")
-    with open("factcheck.png", "rb") as f:
-        r = requests.post(f"https://graph.facebook.com/v19.0/{FB_PAGE_ID}/photos", files={"source": f}, data={"caption": caption, "access_token": FB_TOKEN}, timeout=60)
-    print("FB PHOTO:", r.status_code, r.text[:500])
+    r = requests.post(
+        f"https://graph.facebook.com/v19.0/{FB_PAGE_ID}/feed",
+        data={
+            "message": post["text"],
+            "access_token": FB_TOKEN,
+            "published": False,
+            "scheduled_publish_time": unix_time
+        },
+        timeout=60
+    )
+    print(f"Day {post['day']+1} scheduled for {publish_time}: {r.status_code} {r.text[:300]}")
+
+print("DONE - All 7 autoposting posts scheduled!")
